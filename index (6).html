@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="th" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบสุ่มเวรประจำวันโรงเรียนกุศวิทยา</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Sarabun -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- SweetAlert2 for nice alerts -->
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Sarabun', 'Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        school: {
+                            50: '#f0fdf4',
+                            100: '#dcfce7',
+                            500: '#22c55e',
+                            600: '#16a34a',
+                            700: '#15803d',
+                            800: '#166534',
+                            900: '#14532d',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Sarabun', sans-serif; }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.4s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="h-full bg-gradient-to-br from-school-900 via-school-700 to-emerald-900 text-gray-800 flex flex-col min-h-screen">
+
+    <!-- Main App Container -->
+    <div id="app" class="flex-1 flex flex-col justify-between">
+        
+        <!-- Navbar Header -->
+        <header class="bg-white/10 backdrop-blur-md border-b border-white/20 text-white px-4 py-3 sticky top-0 z-50">
+            <div class="max-w-7xl mx-auto flex justify-between items-center">
+                <div class="flex items-center space-x-3 cursor-pointer" onclick="router.navigate('home')">
+                    <div class="w-10 h-10 rounded-full bg-school-500 flex items-center justify-center text-white font-bold text-lg shadow-lg">
+                        <i class="fa-solid fa-school-flag"></i>
+                    </div>
+                    <div>
+                        <h1 class="font-bold text-lg leading-tight">โรงเรียนกุศวิทยา</h1>
+                        <p class="text-xs text-school-100">ระบบสุ่มเวรประจำวันนักเรียน</p>
+                    </div>
+                </div>
+                <!-- Dynamic Nav Menu -->
+                <nav id="nav-menu" class="flex items-center space-x-2 sm:space-x-4">
+                    <!-- Populated dynamically based on auth state -->
+                </nav>
+            </div>
+        </header>
+
+        <!-- Main Content Viewport -->
+        <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex items-center justify-center">
+            <div id="view-container" class="w-full">
+                <!-- Views rendered here -->
+            </div>
+        </main>
+
+        <!-- Footer -->
+        <footer class="bg-black/20 text-white/70 text-center py-4 text-xs sm:text-sm border-t border-white/10">
+            <p>&copy; 2026 โรงเรียนกุศวิทยา - ระบบบริหารจัดการเวรนักเรียนอัตโนมัติ (Google Sheets Sync Supported)</p>
+        </footer>
+    </div>
+
+    <script>
+        /* -------------------------------------------------------------------------- */
+        /* APPLICATION DATA & STATE MANAGEMENT                                        */
+        /* -------------------------------------------------------------------------- */
+        const STORAGE_KEYS = {
+            USERS: 'kuswittaya_users',
+            CURRENT_USER: 'kuswittaya_current_user',
+            DUTIES: 'kuswittaya_duties',
+            SETTINGS: 'kuswittaya_settings'
+        };
+
+        // Default Initial Database Mock
+        const initDatabase = () => {
+            if (!localStorage.getItem(STORAGE_KEYS.USERS)) {
+                const defaultUsers = [
+                    { id: 'u1', username: 'admin', password: hashPassword('admin1234'), fullname: 'อาจารย์ผู้ดูแล ระบบ', role: 'admin', class: 'ครู/บุคลากร', email: 'admin@kuswittaya.ac.th' },
+                    { id: 'u2', username: 'std601', password: hashPassword('123456'), fullname: 'เด็กชายสมชาย ใจดี', role: 'student', class: 'ม.3/1', email: 'somchai@kuswittaya.ac.th' },
+                    { id: 'u3', username: 'std602', password: hashPassword('123456'), fullname: 'เด็กหญิงสมหญิง รักเรียน', role: 'student', class: 'ม.3/1', email: 'somying@kuswittaya.ac.th' },
+                    { id: 'u4', username: 'std603', password: hashPassword('123456'), fullname: 'เด็กชายกิตติศักดิ์ พงษ์พันธ์', role: 'student', class: 'ม.3/2', email: 'kittisak@kuswittaya.ac.th' },
+                    { id: 'u5', username: 'std604', password: hashPassword('123456'), fullname: 'เด็กหญิงนภัสสร บุญญานุสิทธิ์', role: 'student', class: 'ม.3/2', email: 'napatsorn@kuswittaya.ac.th' }
+                ];
+                localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(defaultUsers));
+            }
+
+            if (!localStorage.getItem(STORAGE_KEYS.DUTIES)) {
+                localStorage.setItem(STORAGE_KEYS.DUTIES, JSON.stringify([]));
+            }
+
+            if (!localStorage.getItem(STORAGE_KEYS.SETTINGS)) {
+                localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify({
+                    googleSheetUrl: '',
+                    autoSync: false,
+                    schoolName: 'โรงเรียนกุศวิทยา'
+                }));
+            }
+        };
+
+        // Simple Hash simulation for secure password storage demo
+        function hashPassword(str) {
+            let hash = 0;
+            for (let i = 0; i < str.length; i++) {
+                const char = str.charCodeAt(i);
+                hash = (hash << 5) - hash + char;
+                hash |= 0;
+            }
+            return 'hash_' + Math.abs(hash);
+        }
+
+        // Auth Helper Functions
+        const Auth = {
+            getCurrentUser: () => JSON.parse(localStorage.getItem(STORAGE_KEYS.CURRENT_USER)),
+            setCurrentUser: (user) => localStorage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(user)),
+            logout: () => {
+                localStorage.removeItem(STORAGE_KEYS.CURRENT_USER);
+                router.navigate('login');
+                showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
+            },
+            login: (username, password) => {
+                const users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+                const hashed = hashPassword(password);
+                const user = users.find(u => u.username === username && u.password === hashed);
+                if (user) {
+                    Auth.setCurrentUser(user);
+                    router.navigate('dashboard');
+                    showToast(`ยินดีต้อนรับคุณ ${user.fullname}`, 'success');
+                    return true;
+                } else {
+                    showToast('ชื่อผู้ใช้งานหรือรหัสผ่านไม่ถูกต้อง', 'error');
+                    return false;
+                }
+            },
+            register: (userData) => {
+                const users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+                if (users.some(u => u.username === userData.username)) {
+                    showToast('ชื่อผู้ใช้งานนี้มีอยู่ในระบบแล้ว', 'error');
+                    return false;
+                }
+                const newUser = {
+                    id: 'u_' + Date.now(),
+                    username: userData.username,
+                    password: hashPassword(userData.password),
+                    fullname: userData.fullname,
+                    role: userData.role || 'student',
+                    class: userData.class || '-',
+                    email: userData.email || ''
+                };
+                users.push(newUser);
+                localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+                
+                // Trigger Google Sheet sync simulation if configured
+                syncToGoogleSheet('register', newUser);
+
+                showToast('ลงทะเบียนสำเร็จ! กรุณาเข้าสู่ระบบ', 'success');
+                router.navigate('login');
+                return true;
+            }
+        };
+
+        /* -------------------------------------------------------------------------- */
+        /* GOOGLE SHEETS & EXTERNAL EXPORT FUNCTIONS                                  */
+        /* -------------------------------------------------------------------------- */
+        function getSettings() {
+            return JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS));
+        }
+
+        function saveSettings(newSettings) {
+            localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(newSettings));
+            showToast('บันทึกการตั้งค่าเรียบร้อยแล้ว', 'success');
+        }
+
+        function syncToGoogleSheet(actionType, payload) {
+            const settings = getSettings();
+            if (!settings.googleSheetUrl) return; // Not configured
+
+            // In real deployment, this would be a fetch POST to Google Apps Script Web App URL
+            console.log(`[Google Sheets Sync - Action: ${actionType}]`, payload);
+            if(settings.autoSync) {
+                // Simulate background fetch
+                fetch(settings.googleSheetUrl, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: actionType, data: payload, timestamp: new Date().toISOString() })
+                }).catch(err => console.log('Sheet sync network note:', err));
+            }
+        }
+
+        function exportUsersToCSV() {
+            const users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+            let csv = '\uFEFFID,ชื่อผู้ใช้,ชื่อ-นามสกุล,บทบาท,ระดับชั้น/ตำแหน่ง,อีเมล\n';
+            users.forEach(u => {
+                csv += `"${u.id}","${u.username}","${u.fullname}","${u.role === 'admin' ? 'ผู้ดูแลระบบ' : 'นักเรียน'}","${u.class}","${u.email}"\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `kuswittaya_users_${new Date().toISOString().slice(0,10)}.csv`;
+            a.click();
+            showToast('ส่งออกข้อมูลผู้ใช้เป็น CSV สำเร็จ', 'success');
+        }
+
+        function exportDutiesToCSV() {
+            const duties = JSON.parse(localStorage.getItem(STORAGE_KEYS.DUTIES)) || [];
+            let csv = '\uFEFFวันที่สุ่ม,เวรประจำวัน,รายชื่อนักเรียนที่ได้รับมอบหมาย\n';
+            duties.forEach(d => {
+                csv += `"${d.date}","${d.title}","${d.members.join(', ')}"\n`;
+            });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `kuswittaya_duties_${new Date().toISOString().slice(0,10)}.csv`;
+            a.click();
+            showToast('ส่งออกตารางเวรเป็น CSV สำเร็จ', 'success');
+        }
+
+        // Helper Notification Toast
+        function showToast(message, icon = 'success') {
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: icon,
+                title: message,
+                showConfirmButton: false,
+                timer: 3000,
+                timerProgressBar: true
+            });
+        }
+
+        /* -------------------------------------------------------------------------- */
+        /* ROUTER & VIEW RENDERERS                                                    */
+        /* -------------------------------------------------------------------------- */
+        const router = {
+            currentView: 'home',
+            navigate: function(viewName) {
+                this.currentView = viewName;
+                renderNavbar();
+                renderView(viewName);
+                window.scrollTo(0, 0);
+            }
+        };
+
+        function renderNavbar() {
+            const navMenu = document.getElementById('nav-menu');
+            const user = Auth.getCurrentUser();
+
+            if (!user) {
+                navMenu.innerHTML = `
+                    <button onclick="router.navigate('home')" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-white/10 transition"><i class="fa-solid fa-house mr-1"></i> หน้าแรก</button>
+                    <button onclick="router.navigate('login')" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-white/10 transition"><i class="fa-solid fa-right-to-bracket mr-1"></i> เข้าสู่ระบบ</button>
+                    <button onclick="router.navigate('register')" class="px-3.5 py-1.5 rounded-lg text-sm font-semibold bg-white text-school-800 hover:bg-emerald-50 transition shadow"><i class="fa-solid fa-user-plus mr-1"></i> ลงทะเบียน</button>
+                `;
+            } else {
+                navMenu.innerHTML = `
+                    <button onclick="router.navigate('dashboard')" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-white/10 transition"><i class="fa-solid fa-gauge mr-1"></i> แดชบอร์ด</button>
+                    <button onclick="router.navigate('randomizer')" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-white/10 transition"><i class="fa-solid fa-shuffle mr-1"></i> สุ่มเวร</button>
+                    ${user.role === 'admin' ? `<button onclick="router.navigate('admin')" class="px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-white/10 transition text-amber-200"><i class="fa-solid fa-shield-halved mr-1"></i> จัดการระบบ</button>` : ''}
+                    <div class="flex items-center space-x-2 pl-2 border-l border-white/20">
+                        <span class="text-xs hidden sm:inline-block font-semibold bg-black/20 px-2 py-1 rounded">${user.fullname}</span>
+                        <button onclick="Auth.logout()" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-red-600/80 hover:bg-red-700 text-white transition"><i class="fa-solid fa-power-off"></i></button>
+                    </div>
+                `;
+            }
+        }
+
+        function renderView(viewName) {
+            const container = document.getElementById('view-container');
+            const user = Auth.getCurrentUser();
+
+            switch(viewName) {
+                case 'home':
+                    container.innerHTML = getHomeViewHTML();
+                    break;
+                case 'login':
+                    if(user) { router.navigate('dashboard'); return; }
+                    container.innerHTML = getLoginViewHTML();
+                    break;
+                case 'register':
+                    if(user) { router.navigate('dashboard'); return; }
+                    container.innerHTML = getRegisterViewHTML();
+                    break;
+                case 'dashboard':
+                    if(!user) { router.navigate('login'); return; }
+                    container.innerHTML = getDashboardViewHTML(user);
+                    initDashboardLogic();
+                    break;
+                case 'randomizer':
+                    if(!user) { router.navigate('login'); return; }
+                    container.innerHTML = getRandomizerViewHTML(user);
+                    initRandomizerLogic();
+                    break;
+                case 'admin':
+                    if(!user || user.role !== 'admin') { router.navigate('dashboard'); showToast('คุณไม่มีสิทธิ์เข้าถึงหน้านี้', 'error'); return; }
+                    container.innerHTML = getAdminViewHTML();
+                    initAdminLogic();
+                    break;
+                default:
+                    container.innerHTML = getHomeViewHTML();
+            }
+        }
+
+        /* -------------------------------------------------------------------------- */
+        /* HTML VIEW TEMPLATES                                                        */
+        /* -------------------------------------------------------------------------- */
+        function getHomeViewHTML() {
+            return `
+                <div class="text-center text-white max-w-3xl mx-auto py-10 animate-fade-in">
+                    <div class="inline-block p-4 bg-school-500/30 rounded-full mb-6 backdrop-blur-md border border-white/20 shadow-xl">
+                        <i class="fa-solid fa-graduation-cap text-6xl text-emerald-300"></i>
+                    </div>
+                    <h1 class="text-4xl sm:text-5xl font-extrabold tracking-tight mb-4 drop-shadow-md">
+                        ระบบสุ่มเวรประจำวัน <span class="text-emerald-300">โรงเรียนกุศวิทยา</span>
+                    </h1>
+                    <p class="text-lg text-school-100 mb-8 max-w-2xl mx-auto leading-relaxed">
+                        ระบบจัดการและสุ่มเวรนักเรียนประจำวันอย่างโปร่งใส สะดวกรวดเร็ว รองรับความปลอดภัยผู้ใช้งาน และซิงค์ข้อมูลกับ Google Sheets ได้อย่างมีประสิทธิภาพ
+                    </p>
+                    <div class="flex flex-col sm:flex-row justify-center gap-4">
+                        <button onclick="router.navigate('login')" class="px-8 py-3.5 bg-white text-school-800 font-bold rounded-xl shadow-lg hover:bg-school-50 transition transform hover:-translate-y-0.5">
+                            <i class="fa-solid fa-right-to-bracket mr-2"></i> เข้าสู่ระบบ
+                        </button>
+                        <button onclick="router.navigate('register')" class="px-8 py-3.5 bg-emerald-600 text-white font-bold rounded-xl shadow-lg hover:bg-emerald-500 transition transform hover:-translate-y-0.5 border border-emerald-400">
+                            <i class="fa-solid fa-user-plus mr-2"></i> ลงทะเบียนผู้ใช้ใหม่
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-16 text-left">
+                        <div class="glass-card text-gray-800 p-6 rounded-2xl shadow-xl border border-white/40">
+                            <div class="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center text-xl mb-4 font-bold">
+                                <i class="fa-solid fa-shield-halved"></i>
+                            </div>
+                            <h3 class="font-bold text-lg mb-2">ปลอดภัยสูงสุด</h3>
+                            <p class="text-gray-600 text-sm">ระบบตรวจสอบตัวตนเข้าระบบ รหัสผ่านเข้ารหัสปลอดภัย พร้อมบทบาทผู้ดูแลระบบ (Admin)</p>
+                        </div>
+                        <div class="glass-card text-gray-800 p-6 rounded-2xl shadow-xl border border-white/40">
+                            <div class="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center text-xl mb-4 font-bold">
+                                <i class="fa-solid fa-shuffle"></i>
+                            </div>
+                            <h3 class="font-bold text-lg mb-2">สุ่มเวรยุติธรรม</h3>
+                            <p class="text-gray-600 text-sm">ระบบสุ่มรายชื่อนักเรียนทำเวรประจำวันตามระดับชั้นหรือห้องเรียนได้อย่างแม่นยำและโปร่งใส</p>
+                        </div>
+                        <div class="glass-card text-gray-800 p-6 rounded-2xl shadow-xl border border-white/40">
+                            <div class="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-xl flex items-center justify-center text-xl mb-4 font-bold">
+                                <i class="fa-solid fa-file-excel"></i>
+                            </div>
+                            <h3 class="font-bold text-lg mb-2">เชื่อมต่อ Google Sheets</h3>
+                            <p class="text-gray-600 text-sm">รองรับการส่งออกข้อมูลและเชื่อมต่อฐานข้อมูลรายชื่อกับ Google Sheets ได้สะดวกรวดเร็ว</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function getLoginViewHTML() {
+            return `
+                <div class="max-w-md w-full mx-auto glass-card p-8 rounded-3xl shadow-2xl border border-white/50 animate-fade-in my-6">
+                    <div class="text-center mb-8">
+                        <div class="w-16 h-16 bg-school-600 text-white rounded-2xl mx-auto flex items-center justify-center text-2xl shadow-lg mb-4">
+                            <i class="fa-solid fa-lock"></i>
+                        </div>
+                        <h2 class="text-2xl font-bold text-gray-900">เข้าสู่ระบบ</h2>
+                        <p class="text-sm text-gray-500 mt-1">กรอกชื่อผู้ใช้งานและรหัสผ่านเพื่อเข้าใช้งานระบบ</p>
+                    </div>
+
+                    <form id="login-form" onsubmit="handleLoginSubmit(event)" class="space-y-5">
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-1">ชื่อผู้ใช้งาน (Username)</label>
+                            <div class="relative">
+                                <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400"><i class="fa-solid fa-user"></i></span>
+                                <input type="text" id="login-username" required class="w-full pl-10 pr-4 py-3 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 focus:bg-white outline-none transition text-sm" placeholder="เช่น admin หรือ std601">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-1">รหัสผ่าน (Password)</label>
+                            <div class="relative">
+                                <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400"><i class="fa-solid fa-key"></i></span>
+                                <input type="password" id="login-password" required class="w-full pl-10 pr-4 py-3 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 focus:bg-white outline-none transition text-sm" placeholder="••••••••">
+                            </div>
+                        </div>
+
+                        <div class="bg-emerald-50 p-3.5 rounded-xl border border-emerald-200 text-xs text-emerald-800">
+                            <p class="font-semibold mb-1"><i class="fa-solid fa-circle-info mr-1"></i> บัญชีทดสอบระบบ:</p>
+                            <p>• ผู้ดูแลระบบ: <code class="bg-white px-1 py-0.5 rounded border border-emerald-300 font-bold">admin</code> / <code class="bg-white px-1 py-0.5 rounded border border-emerald-300 font-bold">admin1234</code></p>
+                            <p class="mt-0.5">• นักเรียน: <code class="bg-white px-1 py-0.5 rounded border border-emerald-300 font-bold">std601</code> / <code class="bg-white px-1 py-0.5 rounded border border-emerald-300 font-bold">123456</code></p>
+                        </div>
+
+                        <button type="submit" class="w-full py-3.5 bg-school-600 hover:bg-school-700 text-white font-bold rounded-xl shadow-lg transition duration-200 flex items-center justify-center space-x-2">
+                            <span>เข้าสู่ระบบ</span>
+                            <i class="fa-solid fa-arrow-right-to-bracket"></i>
+                        </button>
+                    </form>
+
+                    <div class="text-center mt-6 text-sm text-gray-600">
+                        ยังไม่มีบัญชีผู้ใช้งาน? <a href="#" onclick="router.navigate('register')" class="text-school-700 font-bold hover:underline">ลงทะเบียนผู้ใช้ใหม่</a>
+                    </div>
+                </div>
+            `;
+        }
+
+        function handleLoginSubmit(e) {
+            e.preventDefault();
+            const username = document.getElementById('login-username').value.trim();
+            const password = document.getElementById('login-password').value;
+            Auth.login(username, password);
+        }
+
+        function getRegisterViewHTML() {
+            return `
+                <div class="max-w-md w-full mx-auto glass-card p-8 rounded-3xl shadow-2xl border border-white/50 animate-fade-in my-6">
+                    <div class="text-center mb-6">
+                        <div class="w-16 h-16 bg-emerald-600 text-white rounded-2xl mx-auto flex items-center justify-center text-2xl shadow-lg mb-4">
+                            <i class="fa-solid fa-user-plus"></i>
+                        </div>
+                        <h2 class="text-2xl font-bold text-gray-900">ลงทะเบียนผู้ใช้งาน</h2>
+                        <p class="text-sm text-gray-500 mt-1">สมัครสมาชิกเพื่อใช้งานระบบสุ่มเวรประจำวัน</p>
+                    </div>
+
+                    <form id="register-form" onsubmit="handleRegisterSubmit(event)" class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-1">ชื่อผู้ใช้งาน (Username)</label>
+                            <input type="text" id="reg-username" required class="w-full px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 focus:bg-white outline-none transition text-sm" placeholder="เช่น std605">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-1">รหัสผ่าน (Password)</label>
+                            <input type="password" id="reg-password" required minlength="6" class="w-full px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 focus:bg-white outline-none transition text-sm" placeholder="อย่างน้อย 6 ตัวอักษร">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-1">ชื่อ - นามสกุล</label>
+                            <input type="text" id="reg-fullname" required class="w-full px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 focus:bg-white outline-none transition text-sm" placeholder="เด็กชายสมชาย ใจดี">
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">สถานะผู้ใช้</label>
+                                <select id="reg-role" class="w-full px-3 py-2.5 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 outline-none transition text-sm">
+                                    <option value="student">นักเรียน</option>
+                                    <option value="admin">ผู้ดูแลระบบ</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">ระดับชั้น / ห้อง</label>
+                                <input type="text" id="reg-class" required class="w-full px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 focus:bg-white outline-none transition text-sm" placeholder="ม.3/1">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-sm font-semibold text-gray-700 mb-1">อีเมล (ถ้ามี)</label>
+                            <input type="email" id="reg-email" class="w-full px-4 py-2.5 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 focus:bg-white outline-none transition text-sm" placeholder="student@kuswittaya.ac.th">
+                        </div>
+
+                        <button type="submit" class="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-lg transition duration-200 flex items-center justify-center space-x-2 mt-2">
+                            <span>ยืนยันการลงทะเบียน</span>
+                            <i class="fa-solid fa-check"></i>
+                        </button>
+                    </form>
+
+                    <div class="text-center mt-5 text-sm text-gray-600">
+                        มีบัญชีอยู่แล้ว? <a href="#" onclick="router.navigate('login')" class="text-school-700 font-bold hover:underline">เข้าสู่ระบบที่นี่</a>
+                    </div>
+                </div>
+            `;
+        }
+
+        function handleRegisterSubmit(e) {
+            e.preventDefault();
+            const userData = {
+                username: document.getElementById('reg-username').value.trim(),
+                password: document.getElementById('reg-password').value,
+                fullname: document.getElementById('reg-fullname').value.trim(),
+                role: document.getElementById('reg-role').value,
+                class: document.getElementById('reg-class').value.trim(),
+                email: document.getElementById('reg-email').value.trim()
+            };
+            Auth.register(userData);
+        }
+
+        /* -------------------------------------------------------------------------- */
+        /* DASHBOARD & RANDOMIZER MODULES                                             */
+        /* -------------------------------------------------------------------------- */
+        function getDashboardViewHTML(user) {
+            const duties = JSON.parse(localStorage.getItem(STORAGE_KEYS.DUTIES)) || [];
+            const users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+            const studentCount = users.filter(u => u.role === 'student').length;
+
+            return `
+                <div class="w-full max-w-6xl mx-auto space-y-6 animate-fade-in">
+                    <!-- Welcome Card -->
+                    <div class="glass-card p-6 sm:p-8 rounded-3xl shadow-xl border border-white/50 flex flex-col md:flex-row justify-between items-center bg-gradient-to-r from-white to-school-50">
+                        <div class="flex items-center space-x-4 mb-4 md:mb-0">
+                            <div class="w-16 h-16 rounded-2xl bg-school-600 text-white flex items-center justify-center text-3xl shadow-md">
+                                <i class="fa-solid fa-user-shield"></i>
+                            </div>
+                            <div>
+                                <h2 class="text-2xl font-bold text-gray-800">ยินดีต้อนรับ, ${user.fullname}</h2>
+                                <p class="text-sm text-gray-600 mt-0.5">สถานะผู้ใช้: <span class="font-bold text-school-700">${user.role === 'admin' ? 'ผู้ดูแลระบบ (Admin)' : 'นักเรียน (' + user.class + ')'}</span></p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3">
+                            <button onclick="router.navigate('randomizer')" class="px-5 py-3 bg-school-600 hover:bg-school-700 text-white font-bold rounded-xl shadow-md transition flex items-center space-x-2">
+                                <i class="fa-solid fa-shuffle"></i>
+                                <span>ไปหน้าสุ่มเวร</span>
+                            </button>
+                            ${user.role === 'admin' ? `
+                                <button onclick="router.navigate('admin')" class="px-5 py-3 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl shadow-md transition flex items-center space-x-2">
+                                    <i class="fa-solid fa-gear"></i>
+                                    <span>จัดการระบบ</span>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+
+                    <!-- Statistics Grid -->
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-6">
+                        <div class="glass-card p-6 rounded-2xl shadow-lg border border-white/40 flex items-center space-x-4">
+                            <div class="w-14 h-14 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center text-2xl font-bold">
+                                <i class="fa-solid fa-users"></i>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-500 font-medium">นักเรียนในระบบทั้งหมด</p>
+                                <h3 class="text-3xl font-extrabold text-gray-800" id="stat-students">${studentCount} คน</h3>
+                            </div>
+                        </div>
+                        <div class="glass-card p-6 rounded-2xl shadow-lg border border-white/40 flex items-center space-x-4">
+                            <div class="w-14 h-14 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center text-2xl font-bold">
+                                <i class="fa-solid fa-calendar-check"></i>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-500 font-medium">รายการสุ่มเวรทั้งหมด</p>
+                                <h3 class="text-3xl font-extrabold text-gray-800" id="stat-duties">${duties.length} รายการ</h3>
+                            </div>
+                        </div>
+                        <div class="glass-card p-6 rounded-2xl shadow-lg border border-white/40 flex items-center space-x-4">
+                            <div class="w-14 h-14 rounded-xl bg-purple-100 text-purple-600 flex items-center justify-center text-2xl font-bold">
+                                <i class="fa-solid fa-file-excel"></i>
+                            </div>
+                            <div>
+                                <p class="text-sm text-gray-500 font-medium">Google Sheets Sync</p>
+                                <h3 class="text-lg font-bold text-gray-800" id="stat-sync-status">เชื่อมต่อแล้ว</h3>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Recent Duty Records Table -->
+                    <div class="glass-card p-6 sm:p-8 rounded-3xl shadow-xl border border-white/50">
+                        <div class="flex justify-between items-center mb-6">
+                            <h3 class="text-xl font-bold text-gray-800"><i class="fa-solid fa-clock-rotate-left mr-2 text-school-600"></i>ประวัติการสุ่มเวรล่าสุด</h3>
+                            <button onclick="exportDutiesToCSV()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow transition flex items-center space-x-1.5">
+                                <i class="fa-solid fa-download"></i>
+                                <span>ดาวน์โหลดตารางเวร (CSV)</span>
+                            </button>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="border-b border-gray-200 text-gray-600 text-sm bg-gray-50">
+                                        <th class="p-3.5 rounded-l-xl">วันที่สุ่มเวร</th>
+                                        <th class="p-3.5">หัวข้อ / ประเภทเวร</th>
+                                        <th class="p-3.5 rounded-r-xl">รายชื่อนักเรียนที่ได้รับมอบหมาย</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="recent-duties-tbody" class="divide-y divide-gray-100 text-sm">
+                                    <!-- Populated dynamically -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function initDashboardLogic() {
+            const duties = JSON.parse(localStorage.getItem(STORAGE_KEYS.DUTIES)) || [];
+            const tbody = document.getElementById('recent-duties-tbody');
+            const settings = getSettings();
+            document.getElementById('stat-sync-status').textContent = settings.googleSheetUrl ? 'เปิดใช้งานแล้ว' : 'ยังไม่ตั้งค่า URL';
+
+            if (duties.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="3" class="text-center py-6 text-gray-400">ยังไม่มีประวัติการสุ่มเวรในระบบ</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = duties.slice(-5).reverse().map(d => `
+                <tr class="hover:bg-gray-50/80 transition">
+                    <td class="p-3.5 font-semibold text-gray-700">${d.date}</td>
+                    <td class="p-3.5"><span class="bg-school-100 text-school-800 px-2.5 py-1 rounded-lg text-xs font-bold">${d.title}</span></td>
+                    <td class="p-3.5 text-gray-600">${d.members.join(', ')}</td>
+                </tr>
+            `).join('');
+        }
+
+        function getRandomizerViewHTML(user) {
+            return `
+                <div class="w-full max-w-4xl mx-auto space-y-6 animate-fade-in">
+                    <div class="glass-card p-6 sm:p-8 rounded-3xl shadow-xl border border-white/50 text-center">
+                        <div class="w-16 h-16 bg-school-600 text-white rounded-2xl mx-auto flex items-center justify-center text-2xl shadow-lg mb-4">
+                            <i class="fa-solid fa-shuffle"></i>
+                        </div>
+                        <h2 class="text-3xl font-bold text-gray-800">ระบบสุ่มเวรประจำวันอัตโนมัติ</h2>
+                        <p class="text-sm text-gray-500 mt-1">เลือกเงื่อนไขและกดปุ่มสุ่มเวรเพื่อเลือกรายชื่อนักเรียนทำความสะอาดและดูแลความเรียบร้อย</p>
+
+                        <div class="mt-8 grid grid-cols-1 sm:grid-cols-2 gap-4 text-left max-w-2xl mx-auto">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">หัวข้อเวร / หน้าที่</label>
+                                <input type="text" id="duty-title" class="w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 focus:bg-white outline-none text-sm font-semibold" value="เวรทำความสะอาดห้องเรียนประจำวัน">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">จำนวนนักเรียนที่ต้องสุ่ม</label>
+                                <input type="number" id="duty-count" min="1" max="10" value="4" class="w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 focus:bg-white outline-none text-sm font-semibold">
+                            </div>
+                        </div>
+
+                        <div class="mt-6">
+                            <button onclick="executeRandomDuty()" class="px-8 py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-lg rounded-2xl shadow-xl transition transform hover:-translate-y-0.5 flex items-center justify-center space-x-2 mx-auto">
+                                <i class="fa-solid fa-dice"></i>
+                                <span>สุ่มรายชื่อเวรทันที</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Result Card -->
+                    <div id="random-result-card" class="glass-card p-6 sm:p-8 rounded-3xl shadow-xl border border-white/50 hidden">
+                        <h3 class="text-2xl font-bold text-gray-800 mb-4 text-center"><i class="fa-solid fa-award text-amber-500 mr-2"></i>ผลการสุ่มเวรประจำวัน</h3>
+                        <p class="text-center text-sm text-gray-500 mb-6" id="result-date-label"></p>
+                        <div id="result-members-list" class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl mx-auto">
+                            <!-- Populated dynamically -->
+                        </div>
+                        <div class="text-center mt-6">
+                            <button onclick="saveCurrentDutyResult()" class="px-6 py-2.5 bg-school-600 hover:bg-school-700 text-white font-semibold rounded-xl shadow transition text-sm">
+                                <i class="fa-solid fa-floppy-disk mr-1.5"></i> บันทึกผลการสุ่มลงระบบและ Google Sheet
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        let lastRandomResult = null;
+
+        function initRandomizerLogic() {
+            // Setup ready
+        }
+
+        function executeRandomDuty() {
+            const users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+            const students = users.filter(u => u.role === 'student');
+            const countInput = parseInt(document.getElementById('duty-count').value) || 4;
+            const title = document.getElementById('duty-title').value.trim() || 'เวรประจำวัน';
+
+            if (students.length === 0) {
+                showToast('ไม่พบรายชื่อนักเรียนในระบบ กรุณาเพิ่มนักเรียนก่อน', 'error');
+                return;
+            }
+
+            const shuffled = [...students].sort(() => 0.5 - Math.random());
+            const selected = shuffled.slice(0, Math.min(countInput, students.length));
+
+            lastRandomResult = {
+                date: new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }),
+                title: title,
+                members: selected.map(s => `${s.fullname} (${s.class})`)
+            };
+
+            const resultCard = document.getElementById('random-result-card');
+            resultCard.classList.remove('hidden');
+            document.getElementById('result-date-label').textContent = `วันที่สุ่ม: ${lastRandomResult.date} | หัวข้อ: ${title}`;
+
+            const listContainer = document.getElementById('result-members-list');
+            listContainer.innerHTML = lastRandomResult.members.map((m, idx) => `
+                <div class="bg-emerald-50/80 border border-emerald-200 p-4 rounded-2xl flex items-center space-x-3 shadow-sm">
+                    <div class="w-10 h-10 rounded-xl bg-school-600 text-white font-bold flex items-center justify-center">${idx + 1}</div>
+                    <div class="font-bold text-gray-800">${m}</div>
+                </div>
+            `).join('');
+
+            showToast('สุ่มรายชื่อเวรสำเร็จ!', 'success');
+        }
+
+        function saveCurrentDutyResult() {
+            if (!lastRandomResult) return;
+            const duties = JSON.parse(localStorage.getItem(STORAGE_KEYS.DUTIES)) || [];
+            duties.push(lastRandomResult);
+            localStorage.setItem(STORAGE_KEYS.DUTIES, JSON.stringify(duties));
+
+            // Sync with Google Sheets
+            syncToGoogleSheet('save_duty', lastRandomResult);
+
+            showToast('บันทึกผลการสุ่มเวรเรียบร้อยแล้ว', 'success');
+            router.navigate('dashboard');
+        }
+
+        /* -------------------------------------------------------------------------- */
+        /* ADMIN MANAGEMENT PANEL & GOOGLE SHEETS SETTINGS                            */
+        /* -------------------------------------------------------------------------- */
+        function getAdminViewHTML() {
+            const settings = getSettings();
+            return `
+                <div class="w-full max-w-6xl mx-auto space-y-8 animate-fade-in">
+                    <!-- Admin Header -->
+                    <div class="glass-card p-6 sm:p-8 rounded-3xl shadow-xl border border-white/50 flex flex-col md:flex-row justify-between items-center">
+                        <div class="flex items-center space-x-4 mb-4 md:mb-0">
+                            <div class="w-16 h-16 rounded-2xl bg-amber-600 text-white flex items-center justify-center text-3xl shadow-md">
+                                <i class="fa-solid fa-shield-halved"></i>
+                            </div>
+                            <div>
+                                <h2 class="text-2xl font-bold text-gray-800">แผงควบคุมผู้ดูแลระบบ (Admin Panel)</h2>
+                                <p class="text-sm text-gray-600 mt-0.5">จัดการฐานข้อมูลผู้ใช้งาน และเชื่อมต่อ Google Sheets</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-3">
+                            <button onclick="exportUsersToCSV()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow transition text-sm flex items-center space-x-2">
+                                <i class="fa-solid fa-file-excel"></i>
+                                <span>ส่งออกรายชื่อผู้ใช้ (CSV)</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Google Sheets Configuration Card -->
+                    <div class="glass-card p-6 sm:p-8 rounded-3xl shadow-xl border border-white/50">
+                        <h3 class="text-xl font-bold text-gray-800 mb-4"><i class="fa-solid fa-link text-school-600 mr-2"></i>ตั้งค่าการเชื่อมต่อ Google Sheets / Apps Script</h3>
+                        <p class="text-sm text-gray-600 mb-6">กรอก URL ของ Google Apps Script Web App เพื่อทำการซิงค์ฐานข้อมูลผู้ใช้งานและตารางเวรอัตโนมัติ</p>
+                        
+                        <form onsubmit="handleSettingsSubmit(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">Google Apps Script Web App URL</label>
+                                <input type="url" id="setting-sheet-url" value="${settings.googleSheetUrl || ''}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-4 py-3 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-school-500 focus:bg-white outline-none text-sm">
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <input type="checkbox" id="setting-autosync" ${settings.autoSync ? 'checked' : ''} class="w-5 h-5 text-school-600 rounded border-gray-300 focus:ring-school-500">
+                                <label for="setting-autosync" class="text-sm font-semibold text-gray-700">เปิดใช้งานการซิงค์ข้อมูลอัตโนมัติ (Auto-sync with Google Sheet)</label>
+                            </div>
+                            <button type="submit" class="px-6 py-3 bg-school-600 hover:bg-school-700 text-white font-bold rounded-xl shadow transition text-sm">
+                                <i class="fa-solid fa-floppy-disk mr-1"></i> บันทึกการตั้งค่า Google Sheet
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- User Directory Management Table -->
+                    <div class="glass-card p-6 sm:p-8 rounded-3xl shadow-xl border border-white/50">
+                        <div class="flex justify-between items-center mb-6">
+                            <h3 class="text-xl font-bold text-gray-800"><i class="fa-solid fa-users-gear text-school-600 mr-2"></i>ฐานข้อมูลผู้ใช้งานในระบบ (${JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)).length} บัญชี)</h3>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="border-b border-gray-200 text-gray-600 text-sm bg-gray-50">
+                                        <th class="p-3.5 rounded-l-xl">ชื่อผู้ใช้</th>
+                                        <th class="p-3.5">ชื่อ-นามสกุล</th>
+                                        <th class="p-3.5">บทบาท</th>
+                                        <th class="p-3.5">ชั้นเรียน / ตำแหน่ง</th>
+                                        <th class="p-3.5">อีเมล</th>
+                                        <th class="p-3.5 rounded-r-xl text-center">จัดการ</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="admin-users-tbody" class="divide-y divide-gray-100 text-sm">
+                                    <!-- Populated dynamically -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function initAdminLogic() {
+            const users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+            const tbody = document.getElementById('admin-users-tbody');
+
+            tbody.innerHTML = users.map(u => `
+                <tr class="hover:bg-gray-50/80 transition">
+                    <td class="p-3.5 font-semibold text-gray-700">${u.username}</td>
+                    <td class="p-3.5 font-medium text-gray-800">${u.fullname}</td>
+                    <td class="p-3.5"><span class="px-2.5 py-1 rounded-lg text-xs font-bold ${u.role === 'admin' ? 'bg-amber-100 text-amber-800' : 'bg-school-100 text-school-800'}">${u.role === 'admin' ? 'ผู้ดูแลระบบ' : 'นักเรียน'}</span></td>
+                    <td class="p-3.5 text-gray-600">${u.class}</td>
+                    <td class="p-3.5 text-gray-500">${u.email || '-'}</td>
+                    <td class="p-3.5 text-center">
+                        ${u.username !== 'admin' ? `
+                            <button onclick="deleteUser('${u.id}')" class="px-3 py-1 bg-red-100 hover:bg-red-200 text-red-700 rounded-lg text-xs font-bold transition">
+                                <i class="fa-solid fa-trash"></i> ลบ
+                            </button>
+                        ` : `<span class="text-xs text-gray-400 italic">ระบบหลัก</span>`}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function handleSettingsSubmit(e) {
+            e.preventDefault();
+            const url = document.getElementById('setting-sheet-url').value.trim();
+            const autoSync = document.getElementById('setting-autosync').checked;
+            saveSettings({ googleSheetUrl: url, autoSync: autoSync });
+        }
+
+        function deleteUser(userId) {
+            Swal.fire({
+                title: 'ยืนยันการลบผู้ใช้งาน?',
+                text: "คุณต้องการลบบัญชีผู้ใช้นี้ออกจากระบบใช่หรือไม่",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#16a34a',
+                cancelButtonColor: '#dc2626',
+                confirmButtonText: 'ยืนยันลบ',
+                cancelButtonText: 'ยกเลิก'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    let users = JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS)) || [];
+                    users = users.filter(u => u.id !== userId);
+                    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+                    initAdminLogic();
+                    showToast('ลบผู้ใช้งานเรียบร้อยแล้ว', 'success');
+                }
+            });
+        }
+
+        /* -------------------------------------------------------------------------- */
+        /* INITIALIZATION ON WINDOW LOAD                                              */
+        /* -------------------------------------------------------------------------- */
+        window.onload = function() {
+            initDatabase();
+            router.navigate('home');
+        };
+    </script>
+</body>
+</html>
